@@ -76,10 +76,10 @@ try {
     Invoke-CheckedDotnet -Arguments @('build', $safetyProject, '--no-restore', '--configuration', 'Release', '-p:PlatformTarget=x64', '--output', $safetyOutput)
     $safetyLog = Invoke-OwnedTestProcess -Executable (Join-Path $safetyOutput 'BleHid.Core.Tests.exe') -LogPrefix 'backend'
     $safetyText = Get-Content -LiteralPath $safetyLog -Raw
-    if ($safetyText -notmatch 'All 181 hardware-free safety checks passed\.') {
-        throw "Backend did not report all 181 passing checks. Report: $safetyLog"
+    if ($safetyText -notmatch 'All 184 hardware-free safety checks passed\.') {
+        throw "Backend did not report all 184 passing checks. Report: $safetyLog"
     }
-    Write-Host 'PASS: 181 hardware-free BLE backend checks.'
+    Write-Host 'PASS: 184 hardware-free BLE backend checks.'
     Write-Host "All checks passed. Reports and isolated test data: $testDirectory"
     Write-Host 'Hardware compatibility, AirPlay latency, and actual iPhone control still require a manual device test.'
 }

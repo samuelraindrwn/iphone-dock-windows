@@ -216,6 +216,14 @@ public sealed class InputCapture : IDisposable
             Log?.Invoke($"  [hook] re-armed after focus change (keyboard=0x{_keyboardHook:x}, mouse=0x{_mouseHook:x}, rearms={_rearms})");
     }
 
+    /// <summary>
+    /// Only the injected move that our own SetCursorPos recentering produces is skipped; it lands
+    /// exactly on the centre and carries no delta. Moves, clicks and wheel injected by other
+    /// software (automation, remote desktop) are forwarded like physical input.
+    /// </summary>
+    internal static bool IsRecenterEcho(uint flags, int message, int x, int y, int centerX, int centerY) =>
+        (flags & LLMHF_INJECTED) != 0 && message == WM_MOUSEMOVE && x == centerX && y == centerY;
+
     internal static bool AreInputHooksReady(IntPtr keyboard, IntPtr mouse) =>
         keyboard != IntPtr.Zero && mouse != IntPtr.Zero;
 
@@ -344,7 +352,7 @@ public sealed class InputCapture : IDisposable
         if (code != HC_ACTION) return CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
 
         var data = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
-        if ((data.flags & LLMHF_INJECTED) != 0)
+        if (IsRecenterEcho(data.flags, (int)wParam, data.pt.x, data.pt.y, _centerX, _centerY))
             return CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
 
         if (_passThrough) return CallNextHookEx(IntPtr.Zero, code, wParam, lParam);

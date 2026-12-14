@@ -468,6 +468,14 @@ using (var alreadyCancelled = new CancellationTokenSource())
         "a missing or partial pair of input hooks must fail closed");
     Check(InputCapture.AreInputHooksReady((IntPtr)1, (IntPtr)2),
         "both input hooks must exist before capture is considered ready");
+    Check(InputCapture.IsRecenterEcho(0x01, 0x0200, 960, 540, 960, 540),
+        "the injected move produced by recentering is skipped, so it is never a feedback source");
+    Check(!InputCapture.IsRecenterEcho(0x01, 0x0200, 1000, 500, 960, 540) &&
+        !InputCapture.IsRecenterEcho(0x01, 0x0201, 960, 540, 960, 540),
+        "moves and clicks injected by other software reach the device");
+    Check(!InputCapture.IsRecenterEcho(0x00, 0x0200, 960, 540, 960, 540) &&
+        !InputCapture.IsRecenterEcho(0x00, 0x0200, 1000, 500, 960, 540),
+        "physical input is never treated as a recenter echo");
 
     using var keys = new InputCapture();
     var switches = 0;

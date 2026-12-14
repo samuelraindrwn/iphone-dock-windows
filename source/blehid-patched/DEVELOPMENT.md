@@ -58,8 +58,9 @@ seconds.
 
 The process manifest requests per-monitor DPI awareness. The low-level mouse hook reports
 physical pixels; virtualized `GetSystemMetrics` or `SetCursorPos` coordinates cause a
-constant offset and remote-pointer drift. Injected recentering events are explicitly
-ignored and are not a feedback source.
+constant offset and remote-pointer drift. The injected move produced by recentering lands
+exactly on the centre and is skipped, so it is not a feedback source. Other injected mouse
+input (automation tools, remote desktop) is forwarded like physical input.
 
 ### Motion is coalesced; keys are not
 
