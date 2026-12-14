@@ -10,7 +10,7 @@ Does not build, install, run or publish iDock. Existing ZIP/checksums are retain
 in a scoped backup. Never point this script at a live portable installation.
 #>
 [CmdletBinding()]
-param([string]$PackageDirectory, [string]$OutputDirectory = 'dist\releases')
+param([string]$PackageDirectory, [string]$OutputDirectory = 'dist\releases', [string]$UxPlayArchive)
 
 . (Join-Path $PSScriptRoot 'common.ps1')
 
@@ -63,7 +63,7 @@ function Get-iDockPortableInputFiles {
 }
 
 function Invoke-iDockPortablePackaging {
-    param([string]$PackagePath, [string]$ReleasePath)
+    param([string]$PackagePath, [string]$ReleasePath, [string]$UxPlayArchivePath)
     $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
     if (-not $PackagePath) { throw '-PackageDirectory is required; a stale payload is never chosen automatically.' }
     $payload = Get-iDockFullPath $PackagePath $repositoryRoot
@@ -79,6 +79,8 @@ function Invoke-iDockPortablePackaging {
     $version = $manifest.application.version
     if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Release version must be a three-part numeric version.' }
     $files = @(Get-iDockPortableInputFiles $payload $version)
+    $uxplayFiles = Assert-iDockUxPlayPayload -PayloadDirectory $payload -RepositoryRoot $repositoryRoot -ArchivePath $UxPlayArchivePath
+    Write-Host "UxPlay receiver matches the pinned archive: $uxplayFiles files."
     $null = New-Item -ItemType Directory -Path $output -Force
     $reportPath = Join-Path $output 'installer-build.json'
     $report = Get-Content -LiteralPath $reportPath -Raw | ConvertFrom-Json
@@ -137,4 +139,4 @@ function Invoke-iDockPortablePackaging {
     Write-Host "Verified $($files.Count) files. SHA256SUMS.txt covers installer, portable ZIP and build report."
 }
 
-if ($MyInvocation.InvocationName -ne '.') { Invoke-iDockPortablePackaging $PackageDirectory $OutputDirectory }
+if ($MyInvocation.InvocationName -ne '.') { Invoke-iDockPortablePackaging $PackageDirectory $OutputDirectory $UxPlayArchive }

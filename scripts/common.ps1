@@ -112,3 +112,62 @@ function Copy-iDockSourceTree {
         }
     }
 }
+
+function Assert-iDockUxPlayPayload {
+    # Release packages must ship the pinned receiver unchanged: every file in
+    # vendor\uxplay is compared by SHA-256 with the verified upstream archive,
+    # so a missing, extra or modified receiver file stops packaging.
+    param(
+        [Parameter(Mandatory)][string]$PayloadDirectory,
+        [Parameter(Mandatory)][string]$RepositoryRoot,
+        [string]$ArchivePath,
+        [string]$ExpectedSha256
+    )
+    if (-not $ArchivePath -or -not $ExpectedSha256) {
+        $component = @((Get-Content -LiteralPath (Join-Path $RepositoryRoot 'COMPONENTS.json') -Raw | ConvertFrom-Json).components |
+            Where-Object { $_.name -eq 'UxPlay Windows' })
+        if ($component.Count -ne 1) { throw 'COMPONENTS.json must list exactly one UxPlay Windows component.' }
+        if (-not $ExpectedSha256) { $ExpectedSha256 = $component[0].archiveSha256 }
+        if (-not $ArchivePath) { $ArchivePath = Join-Path $RepositoryRoot ('.cache\uxplay\' + $component[0].version + '\uxplay-windows.zip') }
+    }
+    if (-not (Test-Path -LiteralPath $ArchivePath -PathType Leaf)) {
+        throw "Pinned UxPlay archive not found: $ArchivePath. Run build.ps1 first or pass -UxPlayArchive."
+    }
+    $ArchivePath = (Resolve-Path -LiteralPath $ArchivePath).Path
+    if ((Get-FileHash -LiteralPath $ArchivePath -Algorithm SHA256).Hash -ne $ExpectedSha256) {
+        throw "UxPlay archive SHA256 does not match the pinned value: $ArchivePath"
+    }
+    $uxplayPath = Join-Path $PayloadDirectory 'vendor\uxplay'
+    if (-not (Test-Path -LiteralPath $uxplayPath -PathType Container)) { throw "Payload has no vendor\uxplay folder: $PayloadDirectory" }
+    $uxplayRoot = (Get-Item -LiteralPath $uxplayPath -Force).FullName
+    $actual = @{}
+    foreach ($file in @(Get-ChildItem -LiteralPath $uxplayRoot -File -Force -Recurse)) {
+        $actual[$file.FullName.Substring($uxplayRoot.Length + 1)] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+    }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $problems = [Collections.Generic.List[string]]::new()
+    $verified = 0
+    $sha256 = [Security.Cryptography.SHA256]::Create()
+    $zip = [IO.Compression.ZipFile]::OpenRead($ArchivePath)
+    try {
+        foreach ($entry in $zip.Entries) {
+            if ($entry.FullName.EndsWith('/')) { continue }
+            $relative = $entry.FullName.Replace('/', '\')
+            if (-not $actual.ContainsKey($relative)) { $problems.Add("missing: $relative"); continue }
+            $stream = $entry.Open()
+            try { $expected = [BitConverter]::ToString($sha256.ComputeHash($stream)).Replace('-', '') }
+            finally { $stream.Dispose() }
+            if ($actual[$relative] -ne $expected) { $problems.Add("modified: $relative") } else { $verified++ }
+            $actual.Remove($relative)
+        }
+    }
+    finally {
+        $zip.Dispose()
+        $sha256.Dispose()
+    }
+    foreach ($relative in @($actual.Keys | Sort-Object)) { $problems.Add("extra: $relative") }
+    if ($problems.Count) {
+        throw ("vendor\uxplay does not match the pinned UxPlay archive ($($problems.Count) difference(s)): " + (@($problems | Select-Object -First 5) -join '; '))
+    }
+    return $verified
+}

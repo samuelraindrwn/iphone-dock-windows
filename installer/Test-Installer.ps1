@@ -285,6 +285,46 @@ Assert-InstallerThrows { Assert-iDockPortableRelativePath 'ui-settings.json' } '
 Assert-InstallerThrows { Assert-iDockPortableRelativePath 'hotkey-settings.json' } 'portable rejects a stray user hotkey preference'
 Assert-InstallerThrows { Assert-iDockPortableRelativePath 'data/screenshots/iDock-example.png' } 'portable rejects personal phone screenshots'
 
+# Receiver payload check against a tiny synthetic archive in a disposable temp folder.
+$uxplayTest = Join-Path ([IO.Path]::GetTempPath()) ('idock-uxplay-test-' + [Guid]::NewGuid().ToString('N'))
+try {
+    $uxplaySource = Join-Path $uxplayTest 'source'
+    $null = New-Item -ItemType Directory -Path (Join-Path $uxplaySource 'lib') -Force
+    Set-Content -LiteralPath (Join-Path $uxplaySource 'uxplay-windows.exe') -Value 'receiver' -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $uxplaySource 'lib\codec.dll') -Value 'codec' -Encoding ASCII
+    $uxplayArchive = Join-Path $uxplayTest 'uxplay-windows.zip'
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::CreateFromDirectory($uxplaySource, $uxplayArchive)
+    $uxplayHash = (Get-FileHash -LiteralPath $uxplayArchive -Algorithm SHA256).Hash
+    $uxplayPayload = Join-Path $uxplayTest 'iDock'
+    $uxplayVendor = Join-Path $uxplayPayload 'vendor\uxplay'
+    $repositoryForTest = Join-Path $PSScriptRoot '..'
+    function Reset-iDockTestUxPlayPayload {
+        if (Test-Path -LiteralPath $uxplayPayload) { Remove-Item -LiteralPath $uxplayPayload -Recurse -Force }
+        $null = New-Item -ItemType Directory -Path $uxplayVendor -Force
+        Copy-Item -Path (Join-Path $uxplaySource '*') -Destination $uxplayVendor -Recurse
+    }
+    function Test-iDockUxPlayPayload([string]$hash) {
+        Assert-iDockUxPlayPayload -PayloadDirectory $uxplayPayload -RepositoryRoot $repositoryForTest -ArchivePath $uxplayArchive -ExpectedSha256 $hash
+    }
+    Reset-iDockTestUxPlayPayload
+    Assert-Installer ((Test-iDockUxPlayPayload $uxplayHash) -eq 2) 'identical receiver payload accepted'
+    Assert-InstallerThrows { Test-iDockUxPlayPayload ('0' * 64) } 'receiver archive with the wrong pinned hash rejected'
+    Set-Content -LiteralPath (Join-Path $uxplayVendor 'lib\codec.dll') -Value 'tampered' -Encoding ASCII
+    Assert-InstallerThrows { Test-iDockUxPlayPayload $uxplayHash } 'modified receiver file rejected'
+    Reset-iDockTestUxPlayPayload
+    Set-Content -LiteralPath (Join-Path $uxplayVendor 'extra.dll') -Value 'extra' -Encoding ASCII
+    Assert-InstallerThrows { Test-iDockUxPlayPayload $uxplayHash } 'extra receiver file rejected'
+    Reset-iDockTestUxPlayPayload
+    Remove-Item -LiteralPath (Join-Path $uxplayVendor 'uxplay-windows.exe')
+    Assert-InstallerThrows { Test-iDockUxPlayPayload $uxplayHash } 'missing receiver file rejected'
+}
+finally {
+    if (Test-Path -LiteralPath $uxplayTest) { Remove-Item -LiteralPath $uxplayTest -Recurse -Force }
+}
+$portableScript = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\scripts\package-portable.ps1') -Raw
+Assert-Installer ($portableScript -match 'Assert-iDockUxPlayPayload') 'portable ZIP verifies the receiver payload'
+
 $iss = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'iDock.iss') -Raw
 $helper = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Configure-Firewall.ps1') -Raw
 $build = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\scripts\build-installer.ps1') -Raw
@@ -318,4 +358,5 @@ Assert-Installer ($build -match '/PORTABLE=1' -and $build -match '/CURRENTUSER')
 Assert-Installer ($build -match 'FreshMachineInstallTested = \$false') 'does not invent real installer validation'
 Assert-Installer ($build -match 'SelfContained = \$true') 'self-contained build requested'
 Assert-Installer ($build -match 'vendor\\blehid\\coreclr.dll') 'backend runtime required'
+Assert-Installer ($build -match 'Assert-iDockUxPlayPayload') 'installer verifies the receiver payload'
 Write-Host "Installer safety checks passed: $script:count (hardware-free; no installer or system changes)."

@@ -84,6 +84,8 @@ try {
             throw "Private, generated, or linked content is forbidden in the installer: $relative"
         }
     }
+    $uxplayFiles = Assert-iDockUxPlayPayload -PayloadDirectory $payloadPath -RepositoryRoot $repositoryRoot -ArchivePath $UxPlayArchive
+    Write-Host "UxPlay receiver matches the pinned archive: $uxplayFiles files."
     # Include the new installer build inputs, while retaining the original manual
     # build path and all first-party/upstream licensing and source references.
     Copy-iDockSourceTree -SourceDirectory $installerRoot -DestinationDirectory (Join-Path $payloadPath 'installer')
